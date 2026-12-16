@@ -34,14 +34,26 @@ public class BaseTest {
         boolean isHeadless = ConfigReader.getBoolean("HEADLESS", true);
 
         BrowserType.LaunchOptions options = new BrowserType.LaunchOptions()
-                .setHeadless(isHeadless).setSlowMo(ConfigReader.getInt("SLOW_MO_MS"));
+                .setHeadless(isHeadless)
+                .setSlowMo(ConfigReader.getInt("SLOW_MO_MS"))
+                .setArgs(java.util.List.of(
+                        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstMode",
+                        "--ignore-certificate-errors",
+                        "--unsafely-treat-insecure-origin-as-secure=http://qtmt.iotlab.net.vn"
+                ));
 
         if (System.getenv("CI") == null) {
             options.setChannel("chrome");
         }
 
         browser = playwright.chromium().launch(options);
-        context = browser.newContext();
+        Browser.NewContextOptions contextOptions = new Browser.NewContextOptions()
+                .setLocale("vi-VN")
+                .setIgnoreHTTPSErrors(true)
+                .setPermissions(java.util.List.of("geolocation"))
+                .setGeolocation(10.033306, 105.783306);
+        context = browser.newContext(contextOptions);
+        context.addInitScript("try { window.localStorage.setItem('i18nextLng', 'vn'); } catch (e) {}");
         page = context.newPage();
         page.setDefaultTimeout(ConfigReader.getInt("TIMEOUT_MS"));
     }

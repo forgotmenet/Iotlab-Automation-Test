@@ -5,4 +5,10 @@
             <class name="iotlab.test.tests.aaem.farmer.FarmerLoginTest"/>
         </classes>
     </test>
+    <test name="AAEM - Monitoring">
+        <classes>
+            <class name="iotlab.test.tests.aaem.domainadmin.DomainAdminMonitoringTest"/>
+            <class name="iotlab.test.tests.aaem.farmer.FarmerMonitoringTest"/>
+        </classes>
+    </test>
 </suite>
