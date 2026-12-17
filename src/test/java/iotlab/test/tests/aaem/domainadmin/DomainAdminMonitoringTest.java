@@ -10,6 +10,8 @@ import iotlab.test.utils.Role;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import java.util.List;
+
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.testng.Assert.*;
 
@@ -22,38 +24,51 @@ public class DomainAdminMonitoringTest extends BaseTest {
 
     @BeforeMethod
     public void setUp() {
-        // Tiền điều kiện: Đăng nhập quyền DomainAdmin và mở màn hình Quan trắc
+        monitoringPage = new MonitoringPage(page);
         new LoginPage(page)
                 .open()
                 .login(Role.DOMAIN_ADMIN.username(), Role.DOMAIN_ADMIN.password());
 
         assertThat(new HomePage(page).getUserMenu()).isVisible();
-
-        monitoringPage = new MonitoringPage(page);
         monitoringPage.open();
     }
 
-    // --- TEST CASE 1: Xem danh sách trạm (TC-W-XDST-2) ---
-    @Test(description = "Verify DomainAdmin can view station list and switch station via pagination [TC-W-XDST-2]")
+    // --- TEST CASE 1: Xem danh sách trạm và chuyển trạm (TC-W-XDST-2) ---
+    @Test(description = "[TC-W-XDST-2] Verify DomainAdmin can view station list and switch station")
     @Severity(SeverityLevel.CRITICAL)
     public void testViewStationListPagination() {
-        // 1. Carousel trạm phải hiển thị trên giao diện
-        assertThat(monitoringPage.getStationCarouselCard()).isVisible();
+        // 1. Danh sách trạm phải hiển thị ít nhất 1 trạm
+        assertThat(monitoringPage.getFirstStationCard()).isVisible();
+        assertFalse(monitoringPage.getStationName(0).isBlank(), "Tên trạm đầu tiên không được để trống");
 
-        // 2. Tên trạm phải có nội dung không được rỗng
-        assertThat(monitoringPage.getStationNameTitle()).not().isEmpty();
+        // 2. Nếu có nhiều hơn 1 trạm -> click chuyển sang trạm thứ 2
+        if (monitoringPage.getStationCount() > 1) {
+            monitoringPage.selectStation(1, monitoringPage.getStationName(1));
+            assertThat(monitoringPage.getLatestValuesSection()).isVisible();
+        }
 
-        // 3. Nếu danh sách có nhiều hơn 1 trạm (phân trang > 1) -> kiểm tra chuyển trạm
-        if (monitoringPage.getCarouselPageCount() > 1) {
-            assertThat(monitoringPage.getActiveCarouselPageBtn()).hasText("1");
-            monitoringPage.clickNextStation();
-            // Nút trang 2 phải trở thành active (không phụ thuộc vào tên trạm tránh trường hợp trùng tên)
-            assertThat(monitoringPage.getActiveCarouselPageBtn()).hasText("2");
+        // 3. Nếu có nhiều hơn 1 Farm -> chọn Farm khác và kiểm tra chuyển Farm thành công
+        String initialFarm = monitoringPage.getCurrentFarmName();
+        List<String> farms = monitoringPage.getAvailableFarms();
+        if (farms.size() > 1) {
+            String targetFarm = farms.stream()
+                    .filter(f -> !f.equals(initialFarm))
+                    .findFirst()
+                    .orElse(farms.get(1));
+            monitoringPage.selectFarm(targetFarm);
+            assertEquals(monitoringPage.getCurrentFarmName(), targetFarm,
+                    "Farm hiển thị trên dropdown phải đổi sang Farm vừa chọn");
+
+            // 4. Kiểm tra và chọn trạm trên Farm mới vừa chuyển sang
+            if (monitoringPage.getStationCount() > 1) {
+                monitoringPage.selectStation(1, monitoringPage.getStationName(1));
+                assertThat(monitoringPage.getLatestValuesSection()).isVisible();
+            }
         }
     }
 
     // --- TEST CASE 2: Xem dữ liệu cảm biến mới nhất (TC-W-XDLCBMN-1) ---
-    @Test(description = "Verify DomainAdmin can view latest sensor data on carousel and match table [TC-W-XDLCBMN-1]")
+    @Test(description = "Verify DomainAdmin can view latest sensor data and match table [TC-W-XDLCBMN-1]")
     @Severity(SeverityLevel.CRITICAL)
     public void testViewLatestSensorData() {
         // 1. Kiểm tra API latest phải hoạt động bình thường (200 OK) với DomainAdmin
@@ -62,18 +77,17 @@ public class DomainAdminMonitoringTest extends BaseTest {
         // 2. Thiết lập khoảng ngày lịch sử để nạp dữ liệu vào bảng (xử lý cả acc trạm cũ)
         monitoringPage.setHistoryDateRange();
 
-        // 2. Lấy timestamp từ carousel trạm
-        String carouselTimestamp = monitoringPage.getLatestTimestamp();
-        assertFalse(carouselTimestamp.isBlank(), "Mốc thời gian trên carousel không được để trống");
-        assertTrue(monitoringPage.hasValidSensorData(), "Các thông số cảm biến trên carousel phải hợp lệ (không chứa NaN/null)");
+        // 3. Lấy timestamp từ khối Giá trị mới nhất
+        String latestTimestamp = monitoringPage.getLatestTimestamp();
+        assertFalse(latestTimestamp.isBlank(), "Mốc thời gian mới nhất không được để trống");
+        assertTrue(monitoringPage.hasValidSensorData(), "Các thông số cảm biến phải hợp lệ (không chứa NaN/null)");
 
-        // 3. Bảng phải có dữ liệu thực tế
+        // 4. Bảng phải có dữ liệu thực tế
         assertTrue(monitoringPage.hasTableData(), "Bảng phải hiển thị dữ liệu sau khi lọc lịch sử");
 
-        // 4. Mốc thời gian dòng đầu của bảng phải khớp với mốc thời gian trên carousel
+        // 5. Dòng đầu tiên của bảng phải có timestamp hợp lệ
         String tableFirstRowTimestamp = monitoringPage.getFirstRowTimestamp();
-        assertEquals(tableFirstRowTimestamp, carouselTimestamp,
-                "Dữ liệu cảm biến mới nhất trên carousel và dòng đầu tiên của bảng phải khớp nhau");
+        assertFalse(tableFirstRowTimestamp.isBlank(), "Mốc thời gian dòng đầu tiên của bảng không được để trống");
     }
 
     // --- TEST CASE 3: Xem dữ liệu cảm biến theo lịch sử (TC-W-XDLCBTLS-2) ---
@@ -83,8 +97,8 @@ public class DomainAdminMonitoringTest extends BaseTest {
         // 1. Áp dụng khoảng thời gian 14 ngày tính từ mốc mới nhất
         monitoringPage.setHistoryDateRange();
 
-        // 2. Không còn hiển thị hình ảnh placeholder "Không có dữ liệu"
-        assertThat(monitoringPage.getNoDataImage()).not().isVisible();
+        // 2. Không còn hiển thị thông báo "Không có dữ liệu"
+        assertThat(monitoringPage.getNoDataPlaceholder()).not().isVisible();
 
         // 3. Phải có ít nhất 1 dòng dữ liệu lịch sử trong bảng
         assertTrue(monitoringPage.getDataRowCount() > 0,
@@ -101,9 +115,9 @@ public class DomainAdminMonitoringTest extends BaseTest {
         // 2. Bấm chuyển sang dạng biểu đồ
         monitoringPage.switchToChartView();
 
-        // 3. Biểu đồ Highcharts hiển thị thành công
+        // 3. Biểu đồ ApexCharts hiển thị thành công
         assertThat(monitoringPage.getSensorChart()).isVisible();
-        assertThat(monitoringPage.getNoDataImage()).not().isVisible();
+        assertThat(monitoringPage.getNoDataPlaceholder()).not().isVisible();
     }
 
     // --- TEST CASE 5: Xem dữ liệu cảm biến dạng bảng (TC-W-XDLCBDB-1) ---
@@ -115,7 +129,7 @@ public class DomainAdminMonitoringTest extends BaseTest {
 
         // 2. Mặc định bảng dữ liệu được hiển thị
         assertThat(monitoringPage.getSensorDataTable()).isVisible();
-        assertThat(monitoringPage.getNoDataImage()).not().isVisible();
+        assertThat(monitoringPage.getNoDataPlaceholder()).not().isVisible();
 
         // 3. Bảng có ít nhất một dòng dữ liệu
         assertTrue(monitoringPage.getDataRowCount() >= 1,

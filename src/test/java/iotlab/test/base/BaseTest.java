@@ -48,6 +48,7 @@ public class BaseTest {
 
         browser = playwright.chromium().launch(options);
         Browser.NewContextOptions contextOptions = new Browser.NewContextOptions()
+                .setViewportSize(1440, 900)
                 .setLocale("vi-VN")
                 .setIgnoreHTTPSErrors(true)
                 .setPermissions(java.util.List.of("geolocation"))
