@@ -6,6 +6,8 @@ import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import io.qameta.allure.Allure;
+import org.testng.IHookCallBack;
+import org.testng.IHookable;
 import org.testng.ITestResult;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -15,7 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.Map;
 
-public class BaseTest {
+public class BaseTest implements IHookable {
     protected Playwright playwright;
     protected Browser browser;
     protected BrowserContext context;
@@ -48,6 +50,7 @@ public class BaseTest {
 
         browser = playwright.chromium().launch(options);
         Browser.NewContextOptions contextOptions = new Browser.NewContextOptions()
+                .setViewportSize(1440, 900)
                 .setLocale("vi-VN")
                 .setIgnoreHTTPSErrors(true)
                 .setPermissions(java.util.List.of("geolocation"))
@@ -58,13 +61,17 @@ public class BaseTest {
         page.setDefaultTimeout(ConfigReader.getInt("TIMEOUT_MS"));
     }
 
-    @AfterMethod
-    public void tearDown(ITestResult result) {
-        if (result.getStatus() == ITestResult.FAILURE && page != null) {
+    @Override
+    public void run(IHookCallBack callBack, ITestResult testResult) {
+        callBack.runTestMethod(testResult);
+        if (testResult.getThrowable() != null && page != null) {
             byte[] screenshot = page.screenshot(new Page.ScreenshotOptions().setFullPage(true));
             Allure.attachment("Failure Screenshot", new ByteArrayInputStream(screenshot));
         }
+    }
 
+    @AfterMethod(alwaysRun = true)
+    public void tearDown() {
         if (browser != null) browser.close();
         if (playwright != null) playwright.close();
     }
