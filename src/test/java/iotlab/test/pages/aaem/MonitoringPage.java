@@ -1,5 +1,8 @@
 package iotlab.test.pages.aaem;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.microsoft.playwright.Download;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
@@ -10,13 +13,18 @@ import io.qameta.allure.Step;
 import iotlab.test.base.BasePage;
 import org.testng.Assert;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MonitoringPage extends BasePage {
@@ -51,7 +59,6 @@ public class MonitoringPage extends BasePage {
 
     // 1.5. Date time picker & Table view toggle
     private final Locator startDatePickerBtn = page.locator("button[aria-label^='Choose date']").first();
-    private final Locator endDatePickerBtn = page.locator("button[aria-label^='Choose date']").nth(1);
     private final Locator toggleChartViewBtn = page.locator("button[title='Biểu đồ'], button[title='Chart']").first();
     private final Locator toggleTableViewBtn = page.locator("button[title='Bảng'], button[title='Table']").first();
 
@@ -80,11 +87,13 @@ public class MonitoringPage extends BasePage {
     private static final ThreadLocal<Integer> latestApiStatus = ThreadLocal.withInitial(() -> 0);
     private static final ThreadLocal<String> latestApiUrl = ThreadLocal.withInitial(() -> "");
     private static final ThreadLocal<String> latestApiErrorBody = ThreadLocal.withInitial(() -> "");
+    private static final ThreadLocal<String> latestApiResponseBody = ThreadLocal.withInitial(() -> "");
 
-    public static void setLatestApiInfo(int status, String url, String body) {
+    public static void setLatestApiInfo(int status, String url, String errorBody, String responseBody) {
         latestApiStatus.set(status);
         latestApiUrl.set(url);
-        latestApiErrorBody.set(body != null ? body : "");
+        latestApiErrorBody.set(errorBody != null ? errorBody : "");
+        latestApiResponseBody.set(responseBody != null ? responseBody : "");
     }
 
     public MonitoringPage(Page page) {
@@ -94,13 +103,17 @@ public class MonitoringPage extends BasePage {
             String url = response.url();
             if (url.contains("latest")) {
                 int status = response.status();
-                String body = "";
-                if (status >= 400) {
-                    try {
-                        body = response.text();
-                    } catch (Exception ignored) {}
-                }
-                setLatestApiInfo(status, url, body);
+                String errorBody = "";
+                String responseBody = "";
+                try {
+                    String text = response.text();
+                    if (status >= 400) {
+                        errorBody = text;
+                    } else if (status >= 200 && status < 300) {
+                        responseBody = text;
+                    }
+                } catch (Exception ignored) {}
+                setLatestApiInfo(status, url, errorBody, responseBody);
             }
         });
     }
@@ -162,26 +175,23 @@ public class MonitoringPage extends BasePage {
         page.waitForTimeout(600);
     }
 
-    @Step("Chuyển sang chế độ xem 'Dạng biểu đồ'")
+    @Step("Switch to data chart view")
     public void switchToChartView() {
         click(toggleChartViewBtn);
         sensorChart.or(noDataPlaceholder).first().waitFor();
     }
 
-    @Step("Chuyển sang chế độ xem 'Dạng bảng'")
+    @Step("Switch to data table view")
     public void switchToTableView() {
         click(toggleTableViewBtn);
         sensorDataTable.or(noDataPlaceholder).first().waitFor();
     }
 
-    @Step("Bấm nút Xuất Excel và chờ tải file về máy")
+    @Step("Export to Excel file & wait for downloading")
     public Download clickExportExcel() {
         exportExcelBtn.waitFor();
         return page.waitForDownload(() -> click(exportExcelBtn));
     }
-
-
-    // ---- 3-Internal: Calendar UI Helpers (private) --------------------------
 
     private void navigateCalendarToMonth(YearMonth targetMonth) {
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
@@ -202,57 +212,33 @@ public class MonitoringPage extends BasePage {
             }
             page.waitForTimeout(400);
         }
-        throw new RuntimeException("Không thể điều hướng đến tháng: " + targetMonth);
+        throw new RuntimeException("Cannot direct to month: " + targetMonth);
     }
 
-    private void setDatePickerValue(Locator pickerBtn, LocalDate date,
-                                    boolean setTime, int hour12, int minute, String amPm) {
+    private void setDatePickerValue(Locator pickerBtn, LocalDate date) {
         pickerBtn.click();
         calendarPopup.waitFor();
 
         navigateCalendarToMonth(YearMonth.from(date));
 
-        // Click ngày khả dụng trên calendar grid
         calendarPopup.locator("button[role='gridcell']:not(.Mui-disabled):not([disabled]), button.MuiPickersDay-root:not(.Mui-disabled):not([disabled])")
                 .filter(new Locator.FilterOptions().setHasText(Pattern.compile("^\\s*" + date.getDayOfMonth() + "\\s*$")))
                 .first()
                 .click();
 
-        if (setTime) {
-            calendarPopup.getByRole(AriaRole.OPTION,
-                    new Locator.GetByRoleOptions().setName(Pattern.compile("^" + hour12 + "(\\s*(hours|giờ))?$", Pattern.CASE_INSENSITIVE)))
-                    .first().click();
-
-            calendarPopup.getByRole(AriaRole.OPTION,
-                    new Locator.GetByRoleOptions()
-                            .setName(Pattern.compile("^" + minute + "(\\s*(minutes|phút))?$", Pattern.CASE_INSENSITIVE)))
-                    .first().click();
-
-            calendarPopup.getByRole(AriaRole.OPTION,
-                    new Locator.GetByRoleOptions().setName(amPm))
-                    .first().click();
-
-            try {
-                calendarPopup.waitFor(new Locator.WaitForOptions()
-                        .setState(WaitForSelectorState.HIDDEN)
-                        .setTimeout(2000));
-            } catch (Exception ignored) {}
-        } else {
-            Locator okBtn = calendarPopup.getByRole(AriaRole.BUTTON,
-                    new Locator.GetByRoleOptions().setName(Pattern.compile("OK|Xác nhận|Đồng ý", Pattern.CASE_INSENSITIVE))).first();
-            if (okBtn.isVisible()) {
-                okBtn.click();
-            }
-            try {
-                calendarPopup.waitFor(new Locator.WaitForOptions()
-                        .setState(WaitForSelectorState.HIDDEN)
-                        .setTimeout(2000));
-            } catch (Exception ignored) {}
+        Locator okBtn = calendarPopup.getByRole(AriaRole.BUTTON,
+                new Locator.GetByRoleOptions().setName(Pattern.compile("OK|Xác nhận|Đồng ý", Pattern.CASE_INSENSITIVE))).first();
+        if (okBtn.isVisible()) {
+            okBtn.click();
         }
+        try {
+            calendarPopup.waitFor(new Locator.WaitForOptions()
+                    .setState(WaitForSelectorState.HIDDEN)
+                    .setTimeout(2000));
+        } catch (Exception ignored) {}
     }
 
-    @Step("Thiết lập khoảng ngày lịch sử dựa trên dữ liệu mới nhất")
-    public void setHistoryDateRange() {
+    private LocalDateTime parseLatestTimestamp() {
         String rawTimestamp = getLatestTimestamp();
 
         if (rawTimestamp == null || rawTimestamp.isBlank()
@@ -279,40 +265,78 @@ public class MonitoringPage extends BasePage {
         }
 
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("HH:mm, dd/MM/yyyy");
-        LocalDateTime latestTime;
         try {
-            latestTime = LocalDateTime.parse(rawTimestamp, fmt);
+            return LocalDateTime.parse(rawTimestamp, fmt);
         } catch (DateTimeParseException e) {
             verifyLatestObservationApiStatus();
             Assert.fail(String.format(
                     "[Data Format Error] Failed to parse timestamp '%s'. Expected format: 'HH:mm, dd/MM/yyyy'.",
                     rawTimestamp
             ));
-            return;
+            return null;
         }
+    }
 
-        LocalDate latestDate = latestTime.toLocalDate();
-        LocalDate today = LocalDate.now();
-
-        if (latestDate.isBefore(today)) {
-            LocalDate endDate = latestDate.plusDays(1);
-            LocalDate startDate = endDate.minusDays(14);
-
-            setDatePickerValue(startDatePickerBtn, startDate, true, 12, 0, "AM");
-            setDatePickerValue(endDatePickerBtn, endDate, true, 12, 0, "AM");
-        } else {
-            LocalDate startDate = today.minusDays(14);
-            setDatePickerValue(startDatePickerBtn, startDate, false, -1, -1, null);
-        }
-
+    @Step("Pick start date that back 1 day from current")
+    public void selectStartDateMinusOneDay() {
+        LocalDateTime latestTime = parseLatestTimestamp();
+        if (latestTime == null) return;
+        LocalDate targetStartDate = latestTime.toLocalDate().minusDays(2);
+        setDatePickerValue(startDatePickerBtn, targetStartDate);
         page.waitForTimeout(800);
     }
 
+    @Step("So khớp dữ liệu API /latest với khối Giá trị mới nhất trên UI")
+    public void verifyLatestDataMatchesApi() {
+        String rawJson = latestApiResponseBody.get();
+        Assert.assertFalse(rawJson == null || rawJson.isBlank(),
+                "Cannot get response body from API /latest");
 
-    // =========================================================================
-    // KHU VỰC 4: GETTERS & VERIFICATIONS
-    // =========================================================================
+        JsonArray items = JsonParser.parseString(rawJson).getAsJsonArray();
+        Assert.assertTrue(items.size() > 0, "API /latest returned empty array");
 
+        int uiRowCount = latestSensorRows.count();
+        Assert.assertEquals(uiRowCount, items.size(),
+                String.format("Number of sensor displayed on UI (%d) did not match API /latest (%d)", uiRowCount, items.size()));
+
+        DateTimeFormatter uiTimeFmt = DateTimeFormatter.ofPattern("HH:mm, dd/MM/yyyy")
+                .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+        String uiTimestamp = getLatestTimestamp();
+        boolean timestampMatched = false;
+
+        List<BigDecimal> uiNumbers = new ArrayList<>();
+        Pattern numPattern = Pattern.compile("-?\\d+(\\.\\d+)?");
+        for (int i = 0; i < uiRowCount; i++) {
+            String rowText = latestSensorRows.nth(i).innerText().trim();
+            Matcher m = numPattern.matcher(rowText);
+            Assert.assertTrue(m.find(), "Cannot see data at row " + i + ": " + rowText);
+            uiNumbers.add(new BigDecimal(m.group()));
+        }
+
+        for (int i = 0; i < items.size(); i++) {
+            JsonObject obj = items.get(i).getAsJsonObject();
+            String apiResult = obj.get("result").getAsString();
+            String apiTimeRaw = obj.get("resultTime").getAsString().replace("[UTC]", "");
+
+            String formattedApiTime = uiTimeFmt.format(Instant.parse(apiTimeRaw));
+            if (formattedApiTime.equals(uiTimestamp)) {
+                timestampMatched = true;
+            }
+
+            Matcher apiMatcher = numPattern.matcher(apiResult);
+            Assert.assertTrue(apiMatcher.find(), "Cannot find out number value in API result: " + apiResult);
+            BigDecimal apiVal = new BigDecimal(apiMatcher.group());
+            BigDecimal uiVal = uiNumbers.get(i);
+
+            Assert.assertEquals(uiVal.compareTo(apiVal), 0,
+                    String.format("Sensor values at row %d are not match: UI=%s, API=%s", i, uiVal, apiVal));
+        }
+
+        Assert.assertTrue(timestampMatched,
+                String.format("UI timestamp '%s' is not match to any resultTime from API /latest", uiTimestamp));
+    }
+
+    // 4: GETTERS & VERIFICATIONS
     public int getStationCount() {
         return stationCards.count();
     }
@@ -322,10 +346,12 @@ public class MonitoringPage extends BasePage {
     }
 
     public String getLatestTimestamp() {
-        if (latestTimestampChip.count() == 0 || !latestTimestampChip.isVisible()) {
+        try {
+            latestTimestampChip.waitFor(new Locator.WaitForOptions().setTimeout(10000));
+            return latestTimestampChip.innerText().trim();
+        } catch (Exception e) {
             return "";
         }
-        return latestTimestampChip.innerText().trim();
     }
 
     public boolean hasValidSensorData() {
@@ -338,7 +364,6 @@ public class MonitoringPage extends BasePage {
         return firstRowTimestamp.innerText().trim();
     }
 
-    /** Kiểm tra bảng có dữ liệu thực (không hiển thị trạng thái Không có dữ liệu) */
     public boolean hasTableData() {
         return !noDataPlaceholder.isVisible() && dataTableRows.count() > 0;
     }
