@@ -52,6 +52,7 @@ public class BaseTest implements IHookable {
         Browser.NewContextOptions contextOptions = new Browser.NewContextOptions()
                 .setViewportSize(1440, 900)
                 .setLocale("vi-VN")
+                .setTimezoneId("Asia/Ho_Chi_Minh")
                 .setIgnoreHTTPSErrors(true)
                 .setPermissions(java.util.List.of("geolocation"))
                 .setGeolocation(10.033306, 105.783306);
