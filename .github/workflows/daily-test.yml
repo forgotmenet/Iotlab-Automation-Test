@@ -40,6 +40,9 @@ jobs:
           HEADLESS: "true"
           DOMAIN_ADMIN_PASSWORD: ${{ secrets.DOMAIN_ADMIN_PASSWORD }}
           FARMER_PASSWORD: ${{ secrets.FARMER_PASSWORD }}
+          PPM_DOMAIN_ADMIN_PASSWORD: ${{ secrets.PPM_DOMAIN_ADMIN_PASSWORD }}
+          PPM_EXPERT_PASSWORD: ${{ secrets.PPM_EXPERT_PASSWORD }}
+          PPM_FARMER_PASSWORD: ${{ secrets.PPM_FARMER_PASSWORD }}
         run: mvn clean test
         continue-on-error: true
 
