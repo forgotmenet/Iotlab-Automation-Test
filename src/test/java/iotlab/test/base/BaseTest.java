@@ -73,7 +73,20 @@ public class BaseTest implements IHookable {
 
     @AfterMethod(alwaysRun = true)
     public void tearDown() {
-        if (browser != null) browser.close();
-        if (playwright != null) playwright.close();
+        try {
+            if (browser != null) browser.close();
+        } catch (RuntimeException ignored) {
+            // browser/connection already closed (e.g. setup failed) - nothing to clean up
+        } finally {
+            browser = null;
+            try {
+                if (playwright != null) playwright.close();
+            } catch (RuntimeException ignored) {
+            } finally {
+                playwright = null;
+                context = null;
+                page = null;
+            }
+        }
     }
 }
