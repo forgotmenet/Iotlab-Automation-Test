@@ -11,4 +11,12 @@
             <class name="iotlab.test.tests.aaem.farmer.FarmerMonitoringTest"/>
         </classes>
     </test>
+    <test name="PPM - Login">
+        <classes>
+            <class name="iotlab.test.tests.ppm.domainadmin.PpmDomainAdminLoginTest"/>
+            <class name="iotlab.test.tests.ppm.expert.PpmExpertLoginTest"/>
+            <class name="iotlab.test.tests.ppm.farmer.PpmFarmerLoginTest"/>
+        </classes>
+    </test>
 </suite>
+
